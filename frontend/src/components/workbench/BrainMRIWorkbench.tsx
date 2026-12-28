@@ -338,9 +338,9 @@ export const BrainMRIWorkbench: React.FC = () => {
     }
   }, [selectedPlane, selectedSlice, viewMode, currentPreview]);
 
-  const isModelReady = statusInfo?.status === 'ready' && !statusInfo?.is_pilot && !statusInfo?.is_experimental;
+  const isModelReady = statusInfo?.status === 'ready' && !statusInfo?.is_experimental;
   const isExperimentalReady = Boolean(statusInfo?.is_experimental && statusInfo?.status === 'ready');
-  const isPilotVerified = Boolean((statusInfo?.is_pilot || statusInfo?.pilot_checkpoint_path) && !isExperimentalReady);
+  const isPilotVerified = Boolean((statusInfo?.is_pilot || statusInfo?.pilot_checkpoint_path) && !isModelReady && !isExperimentalReady);
   const isTraining = statusInfo?.stage_phase === 'training_in_progress';
   const isDatasetReady =
     statusInfo?.stage_phase === 'dataset_ready' ||
@@ -357,10 +357,10 @@ export const BrainMRIWorkbench: React.FC = () => {
             </div>
             <div>
               <h4 className="font-bold text-sm text-emerald-900">
-                Module 2 Status: OPERATIONAL • Full 3D U-Net Model Trained
+                Module 2 Status: OPERATIONAL • 3D U-Net Production Model Active
               </h4>
               <p className="text-xs text-emerald-800">
-                Trained on the BraTS Multi-Modal Cohort (FLAIR, T1, T1ce, T2). Zero patient leakage, multi-class subregion delineation active.
+                Trained on BraTS 2020 Multi-Modal Cohort (FLAIR, T1, T1ce, T2) with 32-patient untouched test evaluation. Academic research prototype — not clinically validated.
               </p>
             </div>
           </div>
