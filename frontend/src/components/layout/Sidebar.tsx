@@ -133,7 +133,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const categories = Array.from(new Set(NAV_ITEMS.map((item) => item.category)));
 
   return (
-    <aside className="w-64 bg-gradient-to-b from-[#014BAA] via-[#013C88] to-[#01285E] text-[#F8F3F0] flex flex-col h-screen shrink-0 sticky top-0 select-none shadow-xl border-r border-[#01357A] z-20 overflow-hidden">
+    <aside className="relative w-64 bg-gradient-to-b from-[#014BAA] via-[#013880] to-[#021E47] text-[#F8F3F0] flex flex-col h-screen shrink-0 sticky top-0 select-none shadow-2xl border-r border-white/15 z-20 overflow-hidden">
+      {/* Subtle Sidebar Atmospheric Glow */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+        <div className="absolute -top-20 -left-16 w-56 h-56 rounded-full bg-[#38BDF8]/20 blur-[60px]" />
+        <div className="absolute bottom-24 -right-20 w-56 h-56 rounded-full bg-[#0D9488]/20 blur-[65px]" />
+      </div>
+      <div className="relative z-10 flex flex-col h-full">
       {/* Brand Header */}
       <div className="p-5 border-b border-white/10 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-3">
@@ -286,6 +292,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           );
         })()}
+      </div>
       </div>
     </aside>
   );

@@ -12,6 +12,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { AmbientBackground } from '../components/common/AmbientBackground';
 
 export const RegisterPage: React.FC = () => {
   const { register } = useAuth();
@@ -75,8 +76,9 @@ export const RegisterPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8F3F0] flex items-center justify-center p-4">
-      <div className="w-full max-w-xl rounded-3xl bg-white border border-[#EAE3DD] shadow-xl p-8 md:p-10">
+    <div className="min-h-screen flex items-center justify-center p-4 relative overflow-hidden">
+      <AmbientBackground variant="auth" />
+      <div className="relative z-10 w-full max-w-xl rounded-3xl bg-white/95 backdrop-blur-md border border-white/25 shadow-[0_24px_80px_rgba(2,18,46,0.45)] p-8 md:p-10">
         <div className="flex items-center gap-3 mb-6">
           <div className="h-10 w-10 rounded-xl overflow-hidden bg-[#014BAA]/10 p-0.5 border border-[#014BAA]/20">
             <img src="/logo.png" alt="MediVision AI" className="w-full h-full object-cover rounded-[10px]" />

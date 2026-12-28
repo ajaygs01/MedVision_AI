@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Mail, ArrowLeft, CheckCircle2, AlertCircle, RefreshCw, Info } from 'lucide-react';
 import { requestPasswordReset } from '../services/authApi';
 import type { ForgotPasswordResponse } from '../types/auth';
+import { AmbientBackground } from '../components/common/AmbientBackground';
 
 export const ForgotPasswordPage: React.FC = () => {
   const [email, setEmail] = useState('');
@@ -28,8 +29,9 @@ export const ForgotPasswordPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8F3F0] flex items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-3xl bg-white border border-[#EAE3DD] shadow-xl p-8 space-y-5">
+    <div className="min-h-screen flex items-center justify-center p-4 relative overflow-hidden">
+      <AmbientBackground variant="auth" />
+      <div className="relative z-10 w-full max-w-md rounded-3xl bg-white/95 backdrop-blur-md border border-white/25 shadow-[0_24px_80px_rgba(2,18,46,0.45)] p-8 space-y-5">
         <div>
           <h1 className="text-xl font-black text-[#1A1512]">Forgot Password</h1>
           <p className="text-xs text-[#61554E] mt-1">

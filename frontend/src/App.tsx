@@ -6,6 +6,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { Sidebar } from './components/layout/Sidebar';
 import { Navbar } from './components/layout/Navbar';
+import { AmbientBackground } from './components/common/AmbientBackground';
 import { DashboardView } from './components/dashboard/DashboardView';
 import { ModuleWorkbench } from './components/workbench/ModuleWorkbench';
 import { ChestXRayWorkbench } from './components/workbench/ChestXRayWorkbench';
@@ -124,13 +125,8 @@ function AuthenticatedShell({ pageOverride }: { pageOverride?: 'profile' | 'admi
         : TAB_TITLES[activeTab] || 'Dashboard';
 
   return (
-    <div className="flex h-screen w-full bg-[#F8F3F0] text-[#1A1512] antialiased selection:bg-[#014BAA]/20 selection:text-[#014BAA] relative overflow-hidden">
-      <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
-        <div className="absolute -top-32 -right-32 w-[600px] h-[600px] rounded-full bg-[#014BAA]/12 blur-[130px] animate-float-slow" />
-        <div className="absolute top-1/2 -left-32 w-[520px] h-[520px] rounded-full bg-[#1E6BEB]/10 blur-[140px] animate-float-reverse" />
-        <div className="absolute -bottom-32 right-1/4 w-[500px] h-[500px] rounded-full bg-[#014BAA]/8 blur-[120px]" />
-        <div className="absolute inset-0 bg-medical-grid opacity-60" />
-      </div>
+    <div className="flex h-screen w-full text-[#1A1512] antialiased selection:bg-[#014BAA]/20 selection:text-[#014BAA] relative overflow-hidden">
+      <AmbientBackground variant="dashboard" />
 
       <Sidebar
         activeTab={activeTab}

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, Lock, Mail, ArrowRight, AlertCircle, ShieldCheck, RefreshCw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { AmbientBackground } from '../components/common/AmbientBackground';
 
 export const LoginPage: React.FC = () => {
   const { login } = useAuth();
@@ -38,13 +39,10 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8F3F0] flex items-center justify-center p-4 relative overflow-hidden">
-      <div className="fixed inset-0 pointer-events-none">
-        <div className="absolute -top-24 -right-24 w-96 h-96 rounded-full bg-[#014BAA]/12 blur-[120px]" />
-        <div className="absolute -bottom-24 -left-24 w-96 h-96 rounded-full bg-[#1E6BEB]/10 blur-[120px]" />
-      </div>
+    <div className="min-h-screen flex items-center justify-center p-4 relative overflow-hidden">
+      <AmbientBackground variant="auth" />
 
-      <div className="relative z-10 w-full max-w-4xl grid grid-cols-1 md:grid-cols-2 rounded-3xl overflow-hidden shadow-2xl border border-[#EAE3DD] bg-white">
+      <div className="relative z-10 w-full max-w-4xl grid grid-cols-1 md:grid-cols-2 rounded-3xl overflow-hidden shadow-[0_24px_80px_rgba(2,18,46,0.45)] border border-white/25 bg-white/95 backdrop-blur-md">
         {/* Left Brand Panel */}
         <div className="hidden md:flex flex-col justify-between p-10 bg-gradient-to-br from-[#014BAA] via-[#013C88] to-[#01285E] text-[#F8F3F0]">
           <div className="flex items-center gap-3">
