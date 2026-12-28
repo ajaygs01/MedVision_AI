@@ -1,6 +1,6 @@
 import os
 from pathlib import Path
-from typing import Tuple, Dict, Any, Optional
+from typing import Tuple, Dict, Any, Optional, Union, List
 import pandas as pd
 import numpy as np
 from PIL import Image
@@ -15,10 +15,10 @@ from ml.skin_lesion.config import SkinLesionConfig, CLASS_TO_IDX
 def validate_dataset_presence(config: SkinLesionConfig) -> Dict[str, Any]:
     """
     Validates whether the HAM10000 dataset is present locally with both
-    metadata CSV and image files.
+    metadata CSV and image files across single or multi-part directories.
     """
     meta_path = config.get_metadata_path()
-    img_dir = config.get_images_dir()
+    image_dirs = config.get_image_dirs()
 
     if not meta_path.exists():
         return {
@@ -27,27 +27,34 @@ def validate_dataset_presence(config: SkinLesionConfig) -> Dict[str, Any]:
             "message": f"Dataset metadata missing at {meta_path}.",
         }
 
-    if not img_dir.exists() or not img_dir.is_dir():
+    valid_dirs = [d for d in image_dirs if d.exists() and d.is_dir()]
+    if not valid_dirs:
         return {
             "available": False,
             "total_images": 0,
-            "message": f"Dataset image directory missing at {img_dir}.",
+            "message": f"Dataset image directories missing at {image_dirs}.",
         }
 
-    # Count image files
-    image_files = [f for f in img_dir.iterdir() if f.suffix.lower() in [".jpg", ".jpeg", ".png"]]
-    if len(image_files) == 0:
+    # Count image files across all valid directories
+    total_images = 0
+    for img_dir in valid_dirs:
+        files = [f for f in img_dir.iterdir() if f.suffix.lower() in [".jpg", ".jpeg", ".png"]]
+        total_images += len(files)
+
+    if total_images == 0:
         return {
             "available": False,
             "total_images": 0,
-            "message": f"No valid images (.jpg/.png) found in {img_dir}.",
+            "message": f"No valid images (.jpg/.png) found in {valid_dirs}.",
         }
 
+    dir_names = ", ".join([d.name for d in valid_dirs])
     return {
         "available": True,
-        "total_images": len(image_files),
-        "message": f"Found {len(image_files)} dermatoscopy images and metadata at {meta_path}.",
+        "total_images": total_images,
+        "message": f"Found {total_images} dermatoscopy images across [{dir_names}] and metadata at {meta_path}.",
     }
+
 
 
 def split_lesions_zero_leakage(
@@ -118,31 +125,56 @@ def get_skin_transforms(image_size: int = 224, is_train: bool = True) -> transfo
 class HAM10000Dataset(Dataset):
     """
     PyTorch Dataset for HAM10000 / ISIC dermatoscopy classification.
+    Supports single or multiple image directories and indexes filenames for O(1) loading.
     """
-    def __init__(self, df: pd.DataFrame, images_dir: Path, transform: Optional[transforms.Compose] = None):
+    def __init__(
+        self,
+        df: pd.DataFrame,
+        images_dir: Union[Path, str, List[Path], List[str]],
+        transform: Optional[transforms.Compose] = None,
+    ):
         self.df = df.reset_index(drop=True)
-        self.images_dir = Path(images_dir)
+        if isinstance(images_dir, (list, tuple)):
+            self.image_dirs = [Path(p) for p in images_dir]
+        else:
+            self.image_dirs = [Path(images_dir)]
         self.transform = transform or get_skin_transforms(is_train=False)
+
+        # Build fast lookup map for image stems -> Path
+        self._image_map: Dict[str, Path] = {}
+        for directory in self.image_dirs:
+            if directory.exists() and directory.is_dir():
+                for f in directory.iterdir():
+                    if f.suffix.lower() in [".jpg", ".jpeg", ".png"]:
+                        self._image_map[f.stem] = f
 
     def __len__(self) -> int:
         return len(self.df)
 
     def __getitem__(self, idx: int) -> Tuple[torch.Tensor, int]:
         row = self.df.iloc[idx]
-        image_id = row["image_id"]
-        # Match image with or without extension
-        img_filename = f"{image_id}.jpg"
-        img_path = self.images_dir / img_filename
-        if not img_path.exists():
-            img_path = self.images_dir / f"{image_id}.png"
+        image_id = str(row["image_id"]).strip()
 
-        if not img_path.exists():
-            raise FileNotFoundError(f"Dermoscopy image not found: {img_path}")
+        img_path = self._image_map.get(image_id)
+        if img_path is None:
+            for d in self.image_dirs:
+                candidate = d / f"{image_id}.jpg"
+                if candidate.exists():
+                    img_path = candidate
+                    break
+                candidate = d / f"{image_id}.png"
+                if candidate.exists():
+                    img_path = candidate
+                    break
+
+        if img_path is None or not img_path.exists():
+            raise FileNotFoundError(f"Dermoscopy image not found for '{image_id}' across {self.image_dirs}")
 
         image = Image.open(img_path).convert("RGB")
         if self.transform:
             image = self.transform(image)
 
-        dx = row["dx"]
-        label = CLASS_TO_IDX.get(dx, 0)
+        dx = str(row["dx"]).strip()
+        label = CLASS_TO_IDX.get(dx, CLASS_TO_IDX.get(dx.upper(), 0))
         return image, label
+

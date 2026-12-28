@@ -108,11 +108,24 @@ class BrainMRIService:
             model.load_state_dict(ckpt["model_state_dict"])
             model.to(self.device)
             model.eval()
+
+            # Mandatory architecture & inference smoke test before marking ready
+            with torch.no_grad():
+                dummy = torch.zeros((1, IN_CHANNELS, 16, 32, 32), dtype=torch.float32, device=self.device)
+                out = model(dummy)
+                if tuple(out.shape) != (1, NUM_CLASSES, 16, 32, 32) or not torch.isfinite(out).all():
+                    raise RuntimeError(f"Smoke test failed: unexpected output shape {tuple(out.shape)} or non-finite values.")
+
             self.model = model
-            logger.info(f"Brain MRI 3D U-Net model ({'Experimental' if self.is_experimental else 'Production'}) successfully initialized.")
+            self.smoke_test_passed = True
+            logger.info(
+                f"Brain MRI 3D U-Net model ({'Experimental' if self.is_experimental else 'Production'}) "
+                "loaded and passed inference smoke test."
+            )
         except Exception as exc:
-            logger.error(f"Failed to load Brain MRI checkpoint: {exc}")
+            logger.error(f"Failed to load/verify Brain MRI checkpoint: {exc}")
             self.model = None
+            self.smoke_test_passed = False
 
         # Load custom metrics if available
         if CUSTOM_10P_METRICS_PATH.exists():
@@ -123,8 +136,21 @@ class BrainMRIService:
                 pass
 
     def is_ready(self) -> bool:
-        """Returns True if the trained 3D U-Net model is loaded and ready."""
-        return self.model is not None and self.checkpoint_path.exists()
+        """
+        Returns True ONLY if:
+        1. Production (or explicit experimental) checkpoint exists.
+        2. Checkpoint loaded cleanly and passed architecture + inference smoke test.
+        3. Evaluation metrics record exists on disk.
+        """
+        if self.model is None and self.checkpoint_path.exists():
+            self._load_model()
+        metrics_file = CUSTOM_10P_METRICS_PATH if self.is_experimental else METRICS_PATH
+        return (
+            self.model is not None
+            and getattr(self, "smoke_test_passed", False)
+            and self.checkpoint_path.exists()
+            and metrics_file.exists()
+        )
 
     def get_status(self) -> Dict[str, Any]:
         """Returns comprehensive module readiness, dataset status, and evaluation metrics."""

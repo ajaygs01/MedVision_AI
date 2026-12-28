@@ -23,7 +23,7 @@ def test_clinical_ml_model_info_endpoint(client):
     response = client.get("/api/clinical-ml/model-info")
     assert response.status_code == 200
     data = response.json()
-    assert data["model_name"] == "Clinical Tabular Risk Predictor (Random Forest)" or "Random Forest" in data["model_name"]
+    assert "Clinical Tabular Risk Predictor" in data["model_name"]
     assert data["status"] == "ready"
     assert "metrics" in data
     assert "roc_auc" in data["metrics"]

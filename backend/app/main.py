@@ -1,7 +1,23 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.api.endpoints import brain_mri, clinical_ml, health, imaging, models, skin_lesion, xai, yolo
+from app.api.endpoints import (
+    admin,
+    auth,
+    brain_mri,
+    clinical_ml,
+    diagnostics,
+    evaluation,
+    health,
+    history,
+    imaging,
+    models,
+    rag,
+    skin_lesion,
+    users,
+    xai,
+    yolo,
+)
 from app.core.config import get_settings
 from app.db.mongodb import close_mongo_connection
 
@@ -39,6 +55,8 @@ async def lifespan(app: FastAPI):
         is_connected, details = await check_mongo_connection()
         if is_connected:
             print(f"[MediVision AI] MongoDB Atlas initialized: {details}")
+            from app.db.auth_db import ensure_auth_indexes
+            await ensure_auth_indexes()
         else:
             print(f"[MediVision AI] MongoDB Atlas status: {details}")
     except Exception as exc:
@@ -71,6 +89,10 @@ def create_application() -> FastAPI:
 
     # API Routers
     app.include_router(health.router, prefix=settings.api_v1_prefix)
+    app.include_router(auth.router, prefix=settings.api_v1_prefix)
+    app.include_router(users.router, prefix=settings.api_v1_prefix)
+    app.include_router(history.router, prefix=settings.api_v1_prefix)
+    app.include_router(admin.router, prefix=settings.api_v1_prefix)
     app.include_router(models.router, prefix=settings.api_v1_prefix)
     app.include_router(imaging.router, prefix=settings.api_v1_prefix)
     app.include_router(brain_mri.router, prefix=settings.api_v1_prefix)
@@ -78,6 +100,9 @@ def create_application() -> FastAPI:
     app.include_router(xai.router, prefix=settings.api_v1_prefix)
     app.include_router(yolo.router, prefix=settings.api_v1_prefix)
     app.include_router(skin_lesion.router, prefix=settings.api_v1_prefix)
+    app.include_router(rag.router, prefix=settings.api_v1_prefix)
+    app.include_router(evaluation.router, prefix=settings.api_v1_prefix)
+    app.include_router(diagnostics.router, prefix=settings.api_v1_prefix)
 
     @app.get(
         f"{settings.api_v1_prefix}/reports/{{record_id}}",
@@ -100,11 +125,14 @@ def create_application() -> FastAPI:
         return {
             "name": settings.project_name,
             "version": settings.version,
-            "stage": 1,
+            "stage": 4,
             "status": "online",
             "docs_url": "/docs",
             "health_endpoint": f"{settings.api_v1_prefix}/health",
             "models_endpoint": f"{settings.api_v1_prefix}/models/status",
+            "evaluation_endpoint": f"{settings.api_v1_prefix}/evaluation/summary",
+            "rag_endpoint": f"{settings.api_v1_prefix}/rag/status",
+            "diagnostics_endpoint": f"{settings.api_v1_prefix}/system/diagnostics",
         }
 
     return app

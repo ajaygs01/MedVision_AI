@@ -4,8 +4,9 @@ FastAPI router for Module 2: Brain MRI Lesion & Tumor Segmentation.
 
 import logging
 from typing import Optional
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 
+from app.core.auth_deps import get_optional_current_user
 from app.schemas.brain_mri import (
     BrainMRISegmentResponse,
     BrainMRISliceResponse,
@@ -60,6 +61,7 @@ async def segment_brain_mri_study(
     file: UploadFile = File(...),
     slice_idx: Optional[int] = Form(None),
     plane: Optional[str] = Form("axial"),
+    current_user: Optional[dict] = Depends(get_optional_current_user),
 ):
     if not file.filename:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No filename provided.")
@@ -103,6 +105,10 @@ async def segment_brain_mri_study(
                 "heatmap_preview": slices.get("mask_preview"),
                 "volumetric_metrics": result.get("volumetric_metrics"),
                 "patient_id": result.get("patient_id"),
+                "analysis_type": "brain_mri",
+                "model_version": "unet3d-experimental-8e" if result.get("is_experimental") else "unet3d-production",
+                "user_id": current_user["id"] if current_user else None,
+                "user_role": current_user["role"] if current_user else None,
                 "slices": {
                     "plane": slices.get("plane"),
                     "slice_idx": slices.get("slice_idx"),

@@ -99,7 +99,7 @@ export const ModelStatusGrid: React.FC<ModelStatusGridProps> = ({
                     <span className="text-[#7C6E66]">Training State:</span>
                     {model.trained ? (
                       <span className="text-emerald-700 font-bold font-mono text-[10px]">
-                        TRAINED (ResNet-50 Active)
+                        TRAINED (Weights Active)
                       </span>
                     ) : (
                       <span className="text-amber-700 font-bold font-mono text-[10px]">

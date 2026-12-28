@@ -1,6 +1,8 @@
 import logging
-from fastapi import APIRouter, HTTPException, status
+from typing import Optional
+from fastapi import APIRouter, Depends, HTTPException, status
 
+from app.core.auth_deps import get_optional_current_user
 from app.schemas.clinical_ml import (
     ClinicalModelInfoResponse,
     ClinicalPatientInput,
@@ -19,7 +21,10 @@ router = APIRouter(prefix="/clinical-ml", tags=["Clinical Tabular Machine Learni
     summary="Predict Cardiovascular Patient Risk",
     description="Evaluates 13 standardized clinical physiological attributes using trained Scikit-Learn Random Forest ensemble. Persists telemetry in MongoDB Atlas.",
 )
-async def predict_patient_risk(patient: ClinicalPatientInput):
+async def predict_patient_risk(
+    patient: ClinicalPatientInput,
+    current_user: Optional[dict] = Depends(get_optional_current_user),
+):
     patient_dict = patient.model_dump()
     result = clinical_ml_service.predict_risk(patient_dict)
 
@@ -48,6 +53,10 @@ async def predict_patient_risk(patient: ClinicalPatientInput):
             "risk_probability": result.get("risk_probability"),
             "top_contributing_factors": result.get("top_contributing_factors", []),
             "patient_data": patient_dict,
+            "analysis_type": "clinical_ml",
+            "model_version": "clinical-cv-selected-v2",
+            "user_id": current_user["id"] if current_user else None,
+            "user_role": current_user["role"] if current_user else None,
         }
         inserted_id = await save_prediction_record(record)
         if inserted_id:

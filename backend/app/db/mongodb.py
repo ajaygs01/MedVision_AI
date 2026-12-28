@@ -235,9 +235,14 @@ async def save_prediction_record(record: dict) -> Optional[str]:
         return None
 
 
-async def get_prediction_history(limit: int = 50, skip: int = 0) -> List[dict]:
+async def get_prediction_history(
+    limit: int = 50,
+    skip: int = 0,
+    user_id: Optional[str] = None,
+    modality: Optional[str] = None,
+) -> List[dict]:
     """
-    Fetches chronological prediction history.
+    Fetches chronological prediction history with optional user_id and modality filtering.
     Returns empty list if database is unconfigured or unreachable.
     """
     settings = get_settings()
@@ -251,9 +256,14 @@ async def get_prediction_history(limit: int = 50, skip: int = 0) -> List[dict]:
 
         collection = db["analysis_history"]
         timeout_sec = max(1.5, settings.mongodb_connect_timeout_ms / 1000.0)
+        query: dict = {}
+        if user_id:
+            query["user_id"] = user_id
+        if modality:
+            query["modality"] = modality
 
         async def _query():
-            cursor = collection.find({}).sort("timestamp", -1).skip(skip).limit(limit)
+            cursor = collection.find(query).sort("timestamp", -1).skip(skip).limit(limit)
             items = []
             async for doc in cursor:
                 doc["id"] = str(doc.get("_id", ""))
@@ -265,6 +275,55 @@ async def get_prediction_history(limit: int = 50, skip: int = 0) -> List[dict]:
     except Exception as exc:
         logger.warning(f"Could not retrieve prediction history from {_active_engine}: {exc}")
         return []
+
+
+async def count_prediction_history(user_id: Optional[str] = None, modality: Optional[str] = None) -> int:
+    try:
+        db = get_database()
+        if db is None:
+            return 0
+        query: dict = {}
+        if user_id:
+            query["user_id"] = user_id
+        if modality:
+            query["modality"] = modality
+        return int(await asyncio.wait_for(db["analysis_history"].count_documents(query), timeout=2.0))
+    except Exception:
+        return 0
+
+
+async def get_prediction_by_id(record_id: str) -> Optional[dict]:
+    try:
+        from bson import ObjectId
+        db = get_database()
+        if db is None:
+            return None
+        try:
+            oid = ObjectId(record_id)
+        except Exception:
+            return None
+        doc = await asyncio.wait_for(db["analysis_history"].find_one({"_id": oid}), timeout=2.0)
+        if not doc:
+            return None
+        doc["id"] = str(doc.get("_id", ""))
+        doc.pop("_id", None)
+        return doc
+    except Exception as exc:
+        logger.warning(f"Could not retrieve prediction {record_id}: {exc}")
+        return None
+
+
+async def delete_prediction_by_id(record_id: str) -> bool:
+    try:
+        from bson import ObjectId
+        db = get_database()
+        if db is None:
+            return False
+        oid = ObjectId(record_id)
+        res = await asyncio.wait_for(db["analysis_history"].delete_one({"_id": oid}), timeout=2.0)
+        return res.deleted_count > 0
+    except Exception:
+        return False
 
 
 async def close_mongo_connection():

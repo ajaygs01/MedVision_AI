@@ -46,6 +46,24 @@ class Settings(BaseSettings):
         description="Path to experimental checkpoint if overriding default custom_10p_3e/unet3d_best.pth",
     )
 
+    # Authentication & Security Configuration (override via environment / .env)
+    jwt_secret_key: str = Field(default="", description="Strong secret key for signing JWT access tokens")
+    jwt_algorithm: str = "HS256"
+    jwt_access_token_expire_minutes: int = 30
+    refresh_token_expire_days: int = 7
+    refresh_token_remember_days: int = 30
+    password_reset_expire_minutes: int = 60
+    auth_cookie_secure: bool = False
+    frontend_base_url: str = "http://localhost:5173"
+
+    # Optional SMTP Email Configuration (for password reset delivery)
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_use_tls: bool = True
+
     if has_pydantic_settings and SettingsConfigDict:
         model_config = SettingsConfigDict(
             env_file=(_backend_env, ".env", "backend/.env"),

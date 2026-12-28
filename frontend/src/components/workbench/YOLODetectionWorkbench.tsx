@@ -46,7 +46,21 @@ export const YOLODetectionWorkbench: React.FC = () => {
   };
 
   useEffect(() => {
-    loadStatus();
+    let active = true;
+    fetchYOLOStatus().then((res) => {
+      if (!active) return;
+      if (res.data) {
+        setStatusInfo(res.data);
+        setStatusError(null);
+      } else {
+        setStatusInfo(null);
+        setStatusError(res.error || 'Backend not responding');
+      }
+      setLoadingStatus(false);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Synchronize state when activeYOLOCase changes (e.g. reopened from Analysis History)

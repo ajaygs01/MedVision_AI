@@ -6,6 +6,7 @@ from app.schemas.status import ModelItemStatus, ModelsStatusResponse
 from app.services.brain_mri import brain_mri_service
 from app.services.chest_xray import chest_xray_service
 from app.services.clinical_ml import clinical_ml_service
+from app.services.rag import rag_service
 from app.services.skin_lesion import skin_lesion_service
 from app.services.xai import xai_service
 from app.services.yolo import yolo_service
@@ -26,14 +27,14 @@ BASE_MODELS = {
     ),
     "unet_brain_mri": ModelItemStatus(
         name="Brain MRI Lesion Segmenter",
-        modality="Brain MRI (FLAIR / T1ce / T2)",
-        architecture="Attention U-Net / 3D U-Net",
-        framework="PyTorch / MONAI",
+        modality="Brain MRI (FLAIR / T1 / T1ce / T2)",
+        architecture="4-Channel 3D U-Net (Skip Connections)",
+        framework="PyTorch 2.x",
         status="unconfigured",
         trained=False,
         weights_path=None,
-        next_stage="Stage 2 Slice Extraction & Normalization (BraTS Dataset)",
-        description="Encoder-decoder segmentation architecture with skip connections for volumetric brain tumor and lesion delineation.",
+        next_stage="Full BraTS GPU Scaling (247 train / 30 val / 32 test)",
+        description="Encoder-decoder 3D segmentation architecture for Whole Tumor (WT), Tumor Core (TC), and Enhancing Tumor (ET) delineation.",
     ),
     "cnn_skin_lesion": ModelItemStatus(
         name="Skin Lesion Multi-Class Classifier",
@@ -165,14 +166,27 @@ async def get_models_status():
         models["cnn_skin_lesion"].trained = False
         models["cnn_skin_lesion"].weights_path = None
 
+    # Dynamically inspect RAG Medical Research Assistant status
+    rag_status = rag_service.get_status()
+    if rag_status.get("status") == "ready":
+        models["rag_assistant"].status = "ready"
+        models["rag_assistant"].trained = True
+        models["rag_assistant"].weights_path = rag_status.get("index_path")
+        active_trained += 1
+    else:
+        models["rag_assistant"].status = "unconfigured"
+        models["rag_assistant"].trained = False
+        models["rag_assistant"].weights_path = None
+
     return ModelsStatusResponse(
-        stage=2,
-        system_status="stage2_pipeline_active",
+        stage=4,
+        system_status="multi_disease_research_platform_active",
         total_models=len(models),
         active_trained_count=active_trained,
         models=models,
         disclaimer=(
-            "Stage 2 Chest X-ray and Clinical ML pipelines active with XAI Grad-CAM attribution. "
-            "Results are academic research prototypes and must not be used as standalone clinical diagnoses."
+            "Chest X-ray, Skin Lesion, YOLO Detection, Clinical ML, Explainable AI, and RAG Assistant "
+            "pipelines are active. Brain MRI 3D U-Net experimental checkpoint is isolated from production. "
+            "All results are academic research prototypes and must not be used as standalone clinical diagnoses."
         ),
     )

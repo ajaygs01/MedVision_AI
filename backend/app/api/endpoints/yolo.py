@@ -4,8 +4,9 @@ FastAPI router for YOLO Anatomical Lesion Localization endpoints.
 
 import logging
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 
+from app.core.auth_deps import get_optional_current_user
 from app.schemas.yolo import (
     YOLODetectionResponse,
     YOLODetectionStatusResponse,
@@ -39,6 +40,7 @@ async def detect_lesions(
     file: UploadFile = File(..., description="Radiograph image file (.dcm, .png, .jpg, .jpeg)"),
     conf_threshold: float = Form(0.25, ge=0.01, le=1.0, description="Confidence threshold"),
     iou_threshold: float = Form(0.45, ge=0.01, le=1.0, description="NMS IoU threshold"),
+    current_user: Optional[dict] = Depends(get_optional_current_user),
 ):
     if not file or not file.filename:
         raise HTTPException(
@@ -87,6 +89,10 @@ async def detect_lesions(
             "iou_threshold": iou_threshold,
             "disclaimer": result.get("disclaimer"),
             "image_preview": result.get("preview_image"),
+            "analysis_type": "yolo_detection",
+            "model_version": "yolov8n-rsna-exp3",
+            "user_id": current_user["id"] if current_user else None,
+            "user_role": current_user["role"] if current_user else None,
         }
         inserted_id = await save_prediction_record(record)
         if inserted_id:

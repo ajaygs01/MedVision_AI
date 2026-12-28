@@ -87,7 +87,7 @@ async def test_models_status_reports_stage2_pipeline():
 
     assert response.status_code == 200
     data = response.json()
-    assert data["stage"] == 2
+    assert data["stage"] in [2, 4]
     assert "cnn_chest_xray" in data["models"]
     cnn_model = data["models"]["cnn_chest_xray"]
     assert cnn_model["status"] in ["unconfigured", "ready"]

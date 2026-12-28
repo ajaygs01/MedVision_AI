@@ -1,6 +1,7 @@
 import logging
 from typing import Optional
-from fastapi import APIRouter, File, UploadFile, HTTPException, status
+from fastapi import APIRouter, Depends, File, UploadFile, HTTPException, status
+from app.core.auth_deps import get_optional_current_user
 from app.schemas.skin_lesion import SkinLesionClassifyResponse
 from app.services.skin_lesion import skin_lesion_service
 
@@ -24,7 +25,8 @@ async def get_skin_lesion_status():
     description="Evaluates uploaded skin lesion photograph using the multi-class EfficientNet-B0 classifier. If weights are unconfigured, cleanly returns status='not_trained'.",
 )
 async def classify_skin_lesion(
-    file: UploadFile = File(..., description="Dermoscopy image file (.jpg, .jpeg, .png)")
+    file: UploadFile = File(..., description="Dermoscopy image file (.jpg, .jpeg, .png)"),
+    current_user: Optional[dict] = Depends(get_optional_current_user),
 ):
     if not file or not file.filename:
         raise HTTPException(
@@ -78,6 +80,10 @@ async def classify_skin_lesion(
             "threshold": 0.5,
             "status": result.get("status", "success"),
             "disclaimer": result.get("disclaimer"),
+            "analysis_type": "skin_lesion",
+            "model_version": "efficientnet-b0-ham10000-v1",
+            "user_id": current_user["id"] if current_user else None,
+            "user_role": current_user["role"] if current_user else None,
             "image_preview": result.get("image_preview"),
         }
         inserted_id = await save_prediction_record(record)

@@ -9,6 +9,19 @@ import type {
 
 const RAW_API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
+function authAwareHeaders(extra?: HeadersInit): HeadersInit {
+  const headers: Record<string, string> = {};
+  try {
+    const token = sessionStorage.getItem('medivision_access_token');
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { ...headers, ...(extra as Record<string, string> | undefined) };
+}
+
 export function getApiUrl(endpoint: string): string {
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
   if (!RAW_API_BASE) {
@@ -81,6 +94,7 @@ export async function classifyChestXRay(
 
     const res = await fetch(getApiUrl('/api/imaging/chest-xray/classify'), {
       method: 'POST',
+      headers: authAwareHeaders(),
       body: formData,
     });
 
@@ -172,10 +186,10 @@ export async function predictClinicalRisk(
   try {
     const res = await fetch(getApiUrl('/api/clinical-ml/predict'), {
       method: 'POST',
-      headers: {
+      headers: authAwareHeaders({
         'Content-Type': 'application/json',
         Accept: 'application/json',
-      },
+      }),
       body: JSON.stringify(patient),
     });
 
@@ -433,6 +447,7 @@ export async function segmentBrainMRIStudy(
 
     const res = await fetch(getApiUrl('/api/brain-mri/segment'), {
       method: 'POST',
+      headers: authAwareHeaders(),
       body: formData,
     });
 
@@ -530,6 +545,7 @@ export async function detectYOLO(
 
     const res = await fetch(getApiUrl('/api/yolo/detect'), {
       method: 'POST',
+      headers: authAwareHeaders(),
       body: formData,
     });
 
@@ -554,3 +570,161 @@ export async function detectYOLO(
   }
 }
 
+
+// --- Skin Lesion Analysis API ---
+
+export async function fetchSkinLesionStatus(): Promise<{
+  data: import('../types').SkinLesionStatusResponse | null;
+  error: string | null;
+}> {
+  try {
+    const res = await fetch(getApiUrl('/api/skin-lesion/status'), { headers: { Accept: 'application/json' } });
+    if (!res.ok) return { data: null, error: `HTTP ${res.status}: ${res.statusText}` };
+    return { data: await res.json(), error: null };
+  } catch (err: unknown) {
+    return { data: null, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
+
+export async function classifySkinLesion(file: File): Promise<{
+  data: import('../types').SkinLesionClassifyResponse | null;
+  error: string | null;
+}> {
+  try {
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await fetch(getApiUrl('/api/skin-lesion/classify'), { method: 'POST', headers: authAwareHeaders(), body: formData });
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}: ${res.statusText}`;
+      try {
+        const j = await res.json();
+        if (j.detail) detail = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail);
+      } catch { /* ignore */ }
+      return { data: null, error: detail };
+    }
+    return { data: await res.json(), error: null };
+  } catch (err: unknown) {
+    return { data: null, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
+
+export async function generateSkinLesionGradCAM(file: File): Promise<{
+  data: import('../types').GradCAMResponse | null;
+  error: string | null;
+}> {
+  try {
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await fetch(getApiUrl('/api/xai/skin-lesion/gradcam'), { method: 'POST', body: formData });
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}: ${res.statusText}`;
+      try {
+        const j = await res.json();
+        if (j.detail) detail = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail);
+      } catch { /* ignore */ }
+      return { data: null, error: detail };
+    }
+    return { data: await res.json(), error: null };
+  } catch (err: unknown) {
+    return { data: null, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
+
+// --- RAG Medical Research Assistant API ---
+
+export async function fetchRAGStatus(): Promise<{
+  data: import('../types').RAGStatusResponse | null;
+  error: string | null;
+}> {
+  try {
+    const res = await fetch(getApiUrl('/api/rag/status'), { headers: { Accept: 'application/json' } });
+    if (!res.ok) return { data: null, error: `HTTP ${res.status}: ${res.statusText}` };
+    return { data: await res.json(), error: null };
+  } catch (err: unknown) {
+    return { data: null, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
+
+export async function fetchRAGDocuments(): Promise<{
+  data: import('../types').RAGDocumentSummary[] | null;
+  error: string | null;
+}> {
+  try {
+    const res = await fetch(getApiUrl('/api/rag/documents'), { headers: { Accept: 'application/json' } });
+    if (!res.ok) return { data: null, error: `HTTP ${res.status}: ${res.statusText}` };
+    return { data: await res.json(), error: null };
+  } catch (err: unknown) {
+    return { data: null, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
+
+export async function queryRAGAssistant(
+  query: string,
+  topK: number = 4,
+  includePubMed: boolean = false
+): Promise<{
+  data: import('../types').RAGQueryResponse | null;
+  error: string | null;
+}> {
+  try {
+    const res = await fetch(getApiUrl('/api/rag/query'), {
+      method: 'POST',
+      headers: authAwareHeaders({ 'Content-Type': 'application/json', Accept: 'application/json' }),
+      body: JSON.stringify({ query, top_k: topK, include_pubmed: includePubMed }),
+    });
+    if (!res.ok) return { data: null, error: `HTTP ${res.status}: ${res.statusText}` };
+    return { data: await res.json(), error: null };
+  } catch (err: unknown) {
+    return { data: null, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
+
+export async function ingestRAGDocument(
+  title: string,
+  content: string,
+  source: string = 'User Uploaded Research Note',
+  category: string = 'custom_literature'
+): Promise<{
+  data: import('../types').RAGDocumentSummary | null;
+  error: string | null;
+}> {
+  try {
+    const res = await fetch(getApiUrl('/api/rag/ingest'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ title, content, source, category }),
+    });
+    if (!res.ok) return { data: null, error: `HTTP ${res.status}: ${res.statusText}` };
+    return { data: await res.json(), error: null };
+  } catch (err: unknown) {
+    return { data: null, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
+
+// --- Evaluation Dashboard & System Diagnostics APIs ---
+
+export async function fetchEvaluationSummary(): Promise<{
+  data: import('../types').EvaluationSummaryResponse | null;
+  error: string | null;
+}> {
+  try {
+    const res = await fetch(getApiUrl('/api/evaluation/summary'), { headers: { Accept: 'application/json' } });
+    if (!res.ok) return { data: null, error: `HTTP ${res.status}: ${res.statusText}` };
+    return { data: await res.json(), error: null };
+  } catch (err: unknown) {
+    return { data: null, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
+
+export async function fetchSystemDiagnostics(): Promise<{
+  data: import('../types').SystemDiagnosticsResponse | null;
+  error: string | null;
+}> {
+  try {
+    const res = await fetch(getApiUrl('/api/system/diagnostics'), { headers: authAwareHeaders({ Accept: 'application/json' }) });
+    if (!res.ok) return { data: null, error: `HTTP ${res.status}: ${res.statusText}` };
+    return { data: await res.json(), error: null };
+  } catch (err: unknown) {
+    return { data: null, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}

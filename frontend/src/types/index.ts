@@ -353,3 +353,120 @@ export interface ActiveYOLOCase {
   timestamp?: string;
 }
 
+
+export interface SkinLesionStatusResponse {
+  name: string;
+  modality: string;
+  architecture: string;
+  framework: string;
+  status: string;
+  trained: boolean;
+  weights_path: string | null;
+  next_stage: string;
+  description: string;
+}
+
+export interface SkinLesionClassProb {
+  class_code: string;
+  class_name: string;
+  probability: number;
+}
+
+export interface SkinLesionClassifyResponse {
+  id?: string | null;
+  status: 'success' | 'not_trained' | 'error';
+  model_name: string;
+  prediction: string | null;
+  predicted_class_code: string | null;
+  predicted_class_id: number | null;
+  confidence: number | null;
+  probabilities: SkinLesionClassProb[] | null;
+  filename: string;
+  file_type: string;
+  message: string;
+  disclaimer: string;
+  image_preview?: string | null;
+}
+
+export interface RAGSourceCitation {
+  doc_id: string;
+  title: string;
+  source: string;
+  category: string;
+  chunk_index: number;
+  score: number;
+  excerpt: string;
+  url?: string | null;
+}
+
+export interface RAGPubMedArticle {
+  pmid: string;
+  title: string;
+  journal?: string;
+  pubdate?: string;
+  authors?: string[];
+  url: string;
+}
+
+export interface RAGQueryResponse {
+  status: string;
+  query: string;
+  answer: string;
+  synthesis_mode: string;
+  citations: RAGSourceCitation[];
+  pubmed_results: RAGPubMedArticle[];
+  disclaimer: string;
+}
+
+export interface RAGDocumentSummary {
+  doc_id: string;
+  title: string;
+  source: string;
+  category: string;
+  num_chunks: number;
+  added_at: string;
+}
+
+export interface RAGStatusResponse {
+  status: string;
+  engine: string;
+  total_documents: number;
+  total_chunks: number;
+  index_path: string;
+  llm_configured: boolean;
+  pubmed_enabled: boolean;
+  disclaimer: string;
+}
+
+export interface EvaluationSummaryResponse {
+  status: string;
+  modules: Record<string, { available: boolean; source_file: string | null; data: Record<string, any> | null }>;
+  available_plots: Record<string, string>;
+  disclaimer: string;
+}
+
+export interface SystemDiagnosticsResponse {
+  project_name: string;
+  version: string;
+  environment: string;
+  api_prefix: string;
+  runtime: {
+    python_version: string;
+    platform: string;
+    torch_version: string | null;
+    cuda_available: boolean;
+    device: string;
+    disk_free_gb: number;
+    disk_total_gb: number;
+  };
+  database: {
+    connected: boolean;
+    engine: string;
+    details: string;
+    db_name: string;
+    uri_configured: boolean;
+  };
+  brain_mri_experimental_mode: boolean;
+  packages: Record<string, boolean>;
+  artifacts: Record<string, { exists: boolean; size_mb: number; filename: string }>;
+}

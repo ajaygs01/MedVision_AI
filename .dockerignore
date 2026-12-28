@@ -1,0 +1,16 @@
+.git
+.venv
+backend/.venv
+node_modules
+frontend/node_modules
+frontend/dist
+datasets
+runs
+scratch
+__pycache__
+*.pyc
+.env
+backend/.env
+frontend/.env
+.pytest_cache
+*.log

@@ -13,8 +13,12 @@ import {
   Settings,
   ChevronRight,
   Database,
+  UserCircle,
+  ShieldCheck,
+  LogOut,
 } from 'lucide-react';
 import type { NavTabId } from '../../types';
+import type { UserRole } from '../../types/auth';
 
 interface SidebarProps {
   activeTab: NavTabId;
@@ -22,6 +26,11 @@ interface SidebarProps {
   backendOnline: boolean;
   dbStatus: string;
   dbDetails?: string;
+  userName?: string;
+  userRole?: UserRole;
+  onOpenProfile?: () => void;
+  onOpenAdmin?: () => void;
+  onLogout?: () => void;
 }
 
 interface NavItem {
@@ -57,7 +66,7 @@ const NAV_ITEMS: NavItem[] = [
     id: 'skin-lesion',
     label: 'Skin Lesion Analysis',
     icon: Microscope,
-    badge: 'Stage 2',
+    badge: 'Active',
     category: 'Imaging Modalities',
   },
   {
@@ -85,14 +94,14 @@ const NAV_ITEMS: NavItem[] = [
     id: 'research-assistant',
     label: 'Medical Research Assistant',
     icon: Bot,
-    badge: 'Stage 4',
+    badge: 'Active',
     category: 'Interpretability & Copilot',
   },
   {
     id: 'model-evaluation',
     label: 'Model Evaluation',
     icon: BarChart3,
-    badge: 'Stage 2',
+    badge: 'Live',
     category: 'Research Governance',
   },
   {
@@ -115,6 +124,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   backendOnline,
   dbStatus,
   dbDetails,
+  userName,
+  userRole,
+  onOpenProfile,
+  onOpenAdmin,
+  onLogout,
 }) => {
   const categories = Array.from(new Set(NAV_ITEMS.map((item) => item.category)));
 
@@ -194,8 +208,44 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ))}
       </nav>
 
-      {/* System Status Footer */}
+      {/* Account Actions & System Status Footer */}
       <div className="p-3 border-t border-white/10 bg-black/20 space-y-2 shrink-0">
+        {(onOpenProfile || onOpenAdmin || onLogout) && (
+          <div className="space-y-1 pb-2 border-b border-white/10">
+            {onOpenProfile && (
+              <button
+                onClick={onOpenProfile}
+                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-[#F8F3F0]/90 hover:bg-white/10"
+              >
+                <span className="flex items-center gap-2 truncate">
+                  <UserCircle className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{userName || 'My Profile'}</span>
+                </span>
+                {userRole && (
+                  <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-white/15">{userRole}</span>
+                )}
+              </button>
+            )}
+            {userRole === 'ADMIN' && onOpenAdmin && (
+              <button
+                onClick={onOpenAdmin}
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-amber-200 hover:bg-white/10"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                <span>Admin Console</span>
+              </button>
+            )}
+            {onLogout && (
+              <button
+                onClick={onLogout}
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-rose-200 hover:bg-rose-500/20"
+              >
+                <LogOut className="h-3.5 w-3.5 shrink-0" />
+                <span>Sign Out</span>
+              </button>
+            )}
+          </div>
+        )}
         <div className="flex items-center justify-between text-[11px] px-2.5 py-1.5 rounded-lg bg-black/20 border border-white/10">
           <span className="text-[#F8F3F0]/90 flex items-center gap-1.5">
             <span

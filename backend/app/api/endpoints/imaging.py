@@ -2,7 +2,9 @@ import logging
 import sys
 from pathlib import Path
 from typing import Optional, Dict, Any
-from fastapi import APIRouter, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+
+from app.core.auth_deps import get_optional_current_user
 
 # Ensure ml package is discoverable
 project_root = Path(__file__).resolve().parents[4]
@@ -28,7 +30,8 @@ router = APIRouter(prefix="/imaging", tags=["Medical Imaging Diagnostics"])
     description="Accepts chest X-ray images in DICOM (.dcm), PNG, or JPEG format. Evaluates using the ResNet-50 CNN. If model weights are unconfigured, returns clean not_trained status.",
 )
 async def classify_chest_xray(
-    file: UploadFile = File(..., description="Chest X-ray image file (.dcm, .png, .jpg, .jpeg)")
+    file: UploadFile = File(..., description="Chest X-ray image file (.dcm, .png, .jpg, .jpeg)"),
+    current_user: Optional[dict] = Depends(get_optional_current_user),
 ):
     if not file or not file.filename:
         raise HTTPException(
@@ -71,6 +74,10 @@ async def classify_chest_xray(
             "disclaimer": result.get("disclaimer"),
             "image_preview": result.get("image_preview"),
             "gradcam_preview": result.get("gradcam_preview"),
+            "analysis_type": "chest_xray",
+            "model_version": "resnet50-rsna-v1",
+            "user_id": current_user["id"] if current_user else None,
+            "user_role": current_user["role"] if current_user else None,
         }
         inserted_id = await save_prediction_record(record)
         if inserted_id:
@@ -94,12 +101,19 @@ async def classify_chest_xray(
     status_code=status.HTTP_200_OK,
     include_in_schema=False,
 )
-async def get_imaging_history(limit: int = 50, skip: int = 0):
+async def get_imaging_history(
+    limit: int = 50,
+    skip: int = 0,
+    current_user: Optional[dict] = Depends(get_optional_current_user),
+):
     from app.db.mongodb import check_mongo_connection, get_prediction_history
     is_connected, _ = await check_mongo_connection()
     records = []
     if is_connected:
-        raw_records = await get_prediction_history(limit=limit, skip=skip)
+        owner_filter = None
+        if current_user and str(current_user.get("role", "")).upper() != "ADMIN":
+            owner_filter = current_user["id"]
+        raw_records = await get_prediction_history(limit=limit, skip=skip, user_id=owner_filter)
         records = [
             PredictionHistoryItem(
                 id=str(r.get("id") or r.get("_id") or ""),

@@ -1,10 +1,10 @@
 """
 Evaluation script for 3D U-Net on held-out BraTS test cohort.
+Computes Dice, IoU, Precision, and Recall for WT, TC, ET and per-class (NCR/NET, ED, ET).
 """
 
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -21,11 +21,10 @@ from ml.brain_mri.config import (
     DATASET_DIR,
     DEFAULT_PATCH_SIZE,
     IN_CHANNELS,
-    METRICS_PATH,
     NUM_CLASSES,
 )
 from ml.brain_mri.dataset import BraTSDataset, get_patient_splits, scan_brats_patients, verify_brats_dataset
-from ml.brain_mri.losses import compute_subregion_dice
+from ml.brain_mri.losses import compute_binary_seg_metrics
 from ml.brain_mri.model import UNet3D
 
 
@@ -37,7 +36,7 @@ def run_evaluation(
 ) -> Dict[str, Any]:
     """
     Evaluates trained 3D U-Net checkpoint on held-out test split.
-    Computes per-subregion Dice Similarity Coefficients (WT, TC, ET) and Mean Dice.
+    Computes WT, TC, ET, Mean Dice, IoU, Precision, Recall, and per-class metrics.
     """
     if device is None:
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -74,7 +73,6 @@ def run_evaluation(
             "metrics": {},
         }
 
-    # Load model from checkpoint
     ckpt = torch.load(checkpoint_path, map_location=device)
     base_filters = ckpt.get("config", {}).get("base_filters", 16)
     patch_size = tuple(ckpt.get("config", {}).get("patch_size", DEFAULT_PATCH_SIZE))
@@ -85,35 +83,60 @@ def run_evaluation(
     test_dataset = BraTSDataset(test_patients, patch_size=patch_size, is_training=False)
     test_loader = DataLoader(test_dataset, batch_size=1, shuffle=False)
 
-    all_wt, all_tc, all_et = [], [], []
+    subregion_acc: Dict[str, List[Dict[str, float]]] = {"WT": [], "TC": [], "ET": []}
+    class_acc: Dict[str, List[Dict[str, float]]] = {"NCR_NET": [], "ED": [], "ET": []}
 
     with torch.no_grad():
-        for batch in test_loader:
+        for batch_idx, batch in enumerate(test_loader, start=1):
             images = batch["image"].to(device)
             masks = batch["mask"].to(device)
-
             logits = model(images)
             preds = torch.argmax(logits, dim=1)
 
             for i in range(preds.shape[0]):
-                scores = compute_subregion_dice(preds[i], masks[i])
-                all_wt.append(scores["WT"])
-                all_tc.append(scores["TC"])
-                all_et.append(scores["ET"])
+                p, t = preds[i], masks[i]
+                subregion_acc["WT"].append(compute_binary_seg_metrics(p >= 1, t >= 1))
+                subregion_acc["TC"].append(compute_binary_seg_metrics((p == 1) | (p == 3), (t == 1) | (t == 3)))
+                subregion_acc["ET"].append(compute_binary_seg_metrics(p == 3, t == 3))
+                class_acc["NCR_NET"].append(compute_binary_seg_metrics(p == 1, t == 1))
+                class_acc["ED"].append(compute_binary_seg_metrics(p == 2, t == 2))
+                class_acc["ET"].append(compute_binary_seg_metrics(p == 3, t == 3))
+            if batch_idx % 8 == 0 or batch_idx == len(test_loader):
+                print(f"  [Test Eval] {batch_idx}/{len(test_loader)} studies evaluated", flush=True)
 
-    mean_wt = float(sum(all_wt) / max(1, len(all_wt)))
-    mean_tc = float(sum(all_tc) / max(1, len(all_tc)))
-    mean_et = float(sum(all_et) / max(1, len(all_et)))
-    mean_dice = float((mean_wt + mean_tc + mean_et) / 3.0)
+    def _avg(items: List[Dict[str, float]]) -> Dict[str, float]:
+        n = max(1, len(items))
+        return {k: round(sum(d[k] for d in items) / n, 4) for k in ("dice", "iou", "precision", "recall")}
+
+    wt = _avg(subregion_acc["WT"])
+    tc = _avg(subregion_acc["TC"])
+    et = _avg(subregion_acc["ET"])
+    mean_dice = round((wt["dice"] + tc["dice"] + et["dice"]) / 3.0, 4)
+    mean_iou = round((wt["iou"] + tc["iou"] + et["iou"]) / 3.0, 4)
+    mean_precision = round((wt["precision"] + tc["precision"] + et["precision"]) / 3.0, 4)
+    mean_recall = round((wt["recall"] + tc["recall"] + et["recall"]) / 3.0, 4)
 
     results = {
         "status": "success",
         "evaluated_studies": len(test_patients),
         "metrics": {
-            "whole_tumor_dice": round(mean_wt, 4),
-            "tumor_core_dice": round(mean_tc, 4),
-            "enhancing_tumor_dice": round(mean_et, 4),
-            "mean_dice": round(mean_dice, 4),
+            "whole_tumor_dice": wt["dice"],
+            "tumor_core_dice": tc["dice"],
+            "enhancing_tumor_dice": et["dice"],
+            "mean_dice": mean_dice,
+            "mean_iou": mean_iou,
+            "mean_precision": mean_precision,
+            "mean_recall": mean_recall,
+        },
+        "subregion_metrics": {
+            "WT": wt,
+            "TC": tc,
+            "ET": et,
+        },
+        "per_class_metrics": {
+            "NCR_NET_label_1": _avg(class_acc["NCR_NET"]),
+            "ED_label_2": _avg(class_acc["ED"]),
+            "ET_label_3": _avg(class_acc["ET"]),
         },
     }
     return results
@@ -125,33 +148,8 @@ def main():
     parser.add_argument("--data-dir", type=str, default=str(DATASET_DIR), help="Path to BraTS dataset directory")
     args = parser.parse_args()
 
-    ckpt_path = Path(args.checkpoint)
-    print("=" * 70)
-    print("MEDIVISION AI: BRAIN MRI 3D U-NET HELD-OUT EVALUATION")
-    print("=" * 70)
-    print(f"Checkpoint: {ckpt_path.resolve()}")
-    print(f"Data Dir:   {Path(args.data_dir).resolve()}")
-
-    res = run_evaluation(checkpoint_path=ckpt_path, data_dir=Path(args.data_dir))
-    status = res.get("status")
-    print(f"\nEvaluation Status: {status.upper()}")
-    print(f"Message:           {res.get('message', 'Evaluation finished.')}")
-
-    if status == "success":
-        m = res.get("metrics", {})
-        print(f"\nHeld-Out Test Split Benchmark Metrics (N={res.get('evaluated_studies')}):")
-        print(f"  - Whole Tumor (WT) Dice:     {m.get('whole_tumor_dice'):.4f}")
-        print(f"  - Tumor Core (TC) Dice:      {m.get('tumor_core_dice'):.4f}")
-        print(f"  - Enhancing Tumor (ET) Dice: {m.get('enhancing_tumor_dice'):.4f}")
-        print(f"  - Overall Mean Dice:         {m.get('mean_dice'):.4f}")
-    else:
-        print("\nPrerequisite Check:")
-        if status == "not_trained":
-            print("  Model checkpoint has not been trained yet. Run ml/brain_mri/train.py once dataset is in place.")
-        elif status == "dataset_missing":
-            print("  BraTS dataset is missing. See datasets/brats/README.md for setup instructions.")
-
-    print("=" * 70)
+    res = run_evaluation(checkpoint_path=Path(args.checkpoint), data_dir=Path(args.data_dir))
+    print(json.dumps(res, indent=2))
 
 
 if __name__ == "__main__":

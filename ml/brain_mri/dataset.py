@@ -291,6 +291,13 @@ class BraTSDataset(Dataset):
             vol_patch = np.pad(vol_patch, ((0, 0), (0, pad_d), (0, pad_h), (0, pad_w)), mode="constant")
             seg_patch = np.pad(seg_patch, ((0, pad_d), (0, pad_h), (0, pad_w)), mode="constant")
 
+        # Lightweight 3D spatial flip augmentation during training
+        if self.is_training:
+            for axis_offset in (0, 1, 2):
+                if random.random() < 0.5:
+                    vol_patch = np.flip(vol_patch, axis=axis_offset + 1).copy()
+                    seg_patch = np.flip(seg_patch, axis=axis_offset).copy()
+
         return {
             "image": torch.from_numpy(vol_patch).float(),
             "mask": torch.from_numpy(seg_patch).long(),

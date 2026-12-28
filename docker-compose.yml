@@ -1,0 +1,53 @@
+services:
+  mongodb:
+    image: mongo:7
+    container_name: medivision-mongodb
+    restart: unless-stopped
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: medivision-backend
+    restart: unless-stopped
+    ports:
+      - "8001:8001"
+    environment:
+      ENVIRONMENT: production
+      HOST: 0.0.0.0
+      PORT: "8001"
+      API_V1_PREFIX: /api
+      MONGODB_URI: ${MONGODB_URI:-mongodb://mongodb:27017}
+      MONGODB_DB_NAME: ${MONGODB_DB_NAME:-medivision_ai}
+      CORS_ORIGINS: '["http://localhost","http://localhost:5173","http://127.0.0.1:5173"]'
+      BRAIN_MRI_EXPERIMENTAL_MODE: ${BRAIN_MRI_EXPERIMENTAL_MODE:-false}
+    volumes:
+      - ./backend/model_artifacts:/app/backend/model_artifacts:ro
+      - rag_index:/app/backend/model_artifacts/rag_index
+    depends_on:
+      mongodb:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: ""
+    container_name: medivision-frontend
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+
+volumes:
+  mongo_data:
+  rag_index:

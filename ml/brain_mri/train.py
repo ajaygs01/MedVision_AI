@@ -69,10 +69,19 @@ def train_epoch(
         masks = batch["mask"].to(device)    # [B, D, H, W]
 
         optimizer.zero_grad()
-        logits = model(images)
-        loss = criterion(logits, masks)
-        loss.backward()
-        optimizer.step()
+        if device.type == "cuda":
+            with torch.amp.autocast("cuda"):
+                logits = model(images)
+                loss = criterion(logits, masks)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+            optimizer.step()
+        else:
+            logits = model(images)
+            loss = criterion(logits, masks)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+            optimizer.step()
 
         loss_val = loss.item()
         total_loss += loss_val
@@ -192,6 +201,7 @@ def save_checkpoint(
         "config": {
             "in_channels": IN_CHANNELS,
             "num_classes": NUM_CLASSES,
+            "modalities": ["flair", "t1", "t1ce", "t2"],
             "base_filters": base_filters,
             "patch_size": list(patch_size),
             "is_pilot": is_pilot,
@@ -222,6 +232,8 @@ def run_training(
     is_pilot: bool = False,
     log_interval: int = 5,
     artifacts_dir: Optional[Path] = None,
+    init_from: Optional[Path] = None,
+    patience: int = 5,
 ):
     import tracemalloc
     tracemalloc.start()
@@ -332,10 +344,51 @@ def run_training(
             scheduler.load_state_dict(ckpt["scheduler_state_dict"])
         start_epoch = ckpt.get("epoch", 0) + 1
         best_val_dice = ckpt.get("best_val_dice", 0.0)
+        # Reconcile best_val_dice with best checkpoint and existing metrics.json
+        if target_best_ckpt.exists():
+            try:
+                best_ckpt_meta = torch.load(target_best_ckpt, map_location="cpu")
+                best_val_dice = max(best_val_dice, float(best_ckpt_meta.get("best_val_dice", 0.0)))
+            except Exception as exc:
+                logger.warning(f"Could not read best checkpoint metadata: {exc}")
+        # Reset cosine scheduler when extending beyond previous T_max or if LR decayed to 0
+        current_lrs = [pg.get("lr", 0.0) for pg in optimizer.param_groups]
+        if max(current_lrs) <= 0.0 or scheduler.T_max < epochs:
+            remaining_epochs = max(1, epochs - start_epoch)
+            resume_lr = lr if max(current_lrs) <= 0.0 else current_lrs[0]
+            # Use a gentler default continuation LR if resuming from a finished cosine cycle
+            if max(current_lrs) <= 0.0 and lr == DEFAULT_LR:
+                resume_lr = DEFAULT_LR * 0.5
+            for pg in optimizer.param_groups:
+                pg["lr"] = resume_lr
+                pg["initial_lr"] = resume_lr
+            scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=remaining_epochs)
+            print(f"Configured continuation CosineAnnealingLR: start_lr={resume_lr:.6f}, T_max={remaining_epochs}")
         print(f"Resumed at epoch {start_epoch} (Prior best Val Dice: {best_val_dice:.4f})")
 
-    # 7. Training Loop with Safe Interruption Handling
+    if init_from is not None and not resume:
+        if not init_from.exists():
+            print(f"\n[ERROR] init_from checkpoint does not exist: {init_from}")
+            return False
+        print(f"Warm-starting model weights (read-only) from: {init_from}")
+        init_ckpt = torch.load(init_from, map_location=device)
+        model.load_state_dict(init_ckpt["model_state_dict"])
+        print("Warm-start weights loaded cleanly (source checkpoint untouched).")
+
+    # 7. Training Loop with Safe Interruption Handling & Early Stopping
     history = []
+    epochs_without_improve = 0
+    if resume and target_metrics_path.exists():
+        try:
+            with open(target_metrics_path, "r", encoding="utf-8") as f:
+                prev_metrics = json.load(f)
+            prev_history = prev_metrics.get("history", [])
+            if isinstance(prev_history, list):
+                history = [entry for entry in prev_history if entry.get("epoch", 0) <= start_epoch]
+                if history:
+                    print(f"Preserved {len(history)} prior epoch entries from {target_metrics_path.name}")
+        except Exception as exc:
+            logger.warning(f"Could not load previous training history: {exc}")
     print(f"\nStarting 3D U-Net training from epoch {start_epoch + 1} to {epochs}...")
     interrupted = False
 
@@ -377,20 +430,7 @@ def run_training(
                 "epoch_runtime_seconds": round(elapsed, 2),
             })
 
-            # Save last checkpoint for resume
-            save_checkpoint(
-                path=target_last_ckpt,
-                epoch=epoch,
-                model=model,
-                optimizer=optimizer,
-                scheduler=scheduler,
-                best_val_dice=best_val_dice,
-                base_filters=base_filters,
-                patch_size=patch_size,
-                is_pilot=is_pilot,
-            )
-
-            # Save best model
+            # Save best model first so last_checkpoint records the updated best_val_dice
             if val_dice > best_val_dice:
                 best_val_dice = val_dice
                 save_checkpoint(
@@ -405,6 +445,30 @@ def run_training(
                     is_pilot=is_pilot,
                 )
                 print(f"  -> Checkpoint updated: best_val_dice={best_val_dice:.4f} saved to {target_best_ckpt.name}")
+                epochs_without_improve = 0
+            else:
+                epochs_without_improve += 1
+
+            # Persist live training history & model config every epoch
+            with open(target_artifacts_dir / "training_history.json", "w", encoding="utf-8") as hf:
+                json.dump(history, hf, indent=2)
+
+            # Save last checkpoint for resume
+            save_checkpoint(
+                path=target_last_ckpt,
+                epoch=epoch,
+                model=model,
+                optimizer=optimizer,
+                scheduler=scheduler,
+                best_val_dice=best_val_dice,
+                base_filters=base_filters,
+                patch_size=patch_size,
+                is_pilot=is_pilot,
+            )
+
+            if patience > 0 and epochs_without_improve >= patience:
+                print(f"Early stopping triggered after {patience} epochs without validation Dice improvement.")
+                break
 
     except KeyboardInterrupt:
         interrupted = True
@@ -511,6 +575,30 @@ def run_training(
 
     with open(target_metrics_path, "w", encoding="utf-8") as f:
         json.dump(metrics_payload, f, indent=2)
+    with open(target_artifacts_dir / "training_history.json", "w", encoding="utf-8") as f:
+        json.dump(history, f, indent=2)
+    with open(target_artifacts_dir / "model_config.json", "w", encoding="utf-8") as f:
+        json.dump(
+            {
+                "architecture": "3D U-Net (InstanceNorm3d + LeakyReLU + Skip Connections)",
+                "in_channels": IN_CHANNELS,
+                "modalities": ["flair", "t1", "t1ce", "t2"],
+                "num_classes": NUM_CLASSES,
+                "class_mapping": {"0": "background", "1": "NCR/NET", "2": "ED", "3": "ET (remapped from 4)"},
+                "base_filters": base_filters,
+                "patch_size": list(patch_size),
+                "loss": "DiceCELoss (dice_weight=1.0, ce_weight=0.5)",
+                "optimizer": "AdamW (gradient clipping max_norm=1.0)",
+                "scheduler": "CosineAnnealingLR",
+                "train_patients": len(train_patients),
+                "val_patients": len(val_patients),
+                "test_patients": len(test_patients),
+                "total_complete_dataset_patients": len(complete),
+                "warm_started_from": str(init_from) if init_from else None,
+            },
+            f,
+            indent=2,
+        )
     print(f"Final training and held-out test metrics saved to: {target_metrics_path}")
     return True
 
@@ -530,6 +618,8 @@ def main():
     parser.add_argument("--max-test-patients", type=int, default=0, help="Cap test cohort size (0 for full)")
     parser.add_argument("--is-pilot", action="store_true", help="Tag model and metrics as pilot / smoke-test")
     parser.add_argument("--artifacts-dir", type=str, default="", help="Custom artifacts directory (isolates checkpoints/metrics from pilot and production)")
+    parser.add_argument("--init-from", type=str, default="", help="Optional read-only checkpoint to warm-start model weights")
+    parser.add_argument("--patience", type=int, default=5, help="Early stopping patience (0 to disable)")
     parser.add_argument("--log-interval", type=int, default=5, help="Step interval for progress logging")
     args = parser.parse_args()
 
@@ -548,6 +638,8 @@ def main():
         is_pilot=args.is_pilot,
         log_interval=args.log_interval,
         artifacts_dir=Path(args.artifacts_dir) if args.artifacts_dir else None,
+        init_from=Path(args.init_from) if args.init_from else None,
+        patience=args.patience,
     )
 
 

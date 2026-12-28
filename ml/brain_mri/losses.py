@@ -111,3 +111,24 @@ def compute_subregion_dice(
         "ET": round(dice_et, 4),
         "mean_dice": round(mean_dice, 4),
     }
+
+
+def compute_binary_seg_metrics(pred_binary: torch.Tensor, target_binary: torch.Tensor, smooth: float = 1e-5) -> Dict[str, float]:
+    """Computes Dice, IoU (Jaccard), Precision, and Recall for a binary 3D mask."""
+    p = pred_binary.contiguous().view(-1).float()
+    t = target_binary.contiguous().view(-1).float()
+    tp = (p * t).sum().item()
+    fp = (p * (1.0 - t)).sum().item()
+    fn = ((1.0 - p) * t).sum().item()
+    if tp + fp + fn == 0:
+        return {"dice": 1.0, "iou": 1.0, "precision": 1.0, "recall": 1.0}
+    dice = (2.0 * tp + smooth) / (2.0 * tp + fp + fn + smooth)
+    iou = (tp + smooth) / (tp + fp + fn + smooth)
+    precision = (tp + smooth) / (tp + fp + smooth)
+    recall = (tp + smooth) / (tp + fn + smooth)
+    return {
+        "dice": float(dice),
+        "iou": float(iou),
+        "precision": float(precision),
+        "recall": float(recall),
+    }

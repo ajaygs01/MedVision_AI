@@ -108,12 +108,12 @@ def test_generate_pdf_report_brain_mri():
 
 
 def test_brain_mri_status_endpoint_experimental_mode(client, monkeypatch):
-    """Verify /api/brain-mri/status reflects experimental prototype status when experimental mode is enabled."""
-    from app.services.brain_mri import BrainMRIService
+    """Verify /api/brain-mri/status reflects experimental prototype status when explicitly instantiated with experimental checkpoint."""
+    from app.services.brain_mri import BrainMRIService, CUSTOM_10P_CHECKPOINT_PATH
     import app.api.endpoints.brain_mri as brain_mri_ep
 
     monkeypatch.setenv("BRAIN_MRI_EXPERIMENTAL_MODE", "true")
-    exp_service = BrainMRIService()
+    exp_service = BrainMRIService(checkpoint_path=CUSTOM_10P_CHECKPOINT_PATH)
     monkeypatch.setattr(brain_mri_ep, "brain_mri_service", exp_service)
 
     resp = client.get("/api/brain-mri/status")
